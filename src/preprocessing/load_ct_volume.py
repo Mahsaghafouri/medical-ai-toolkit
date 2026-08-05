@@ -15,7 +15,7 @@ print('Original shape:', volume.shape, volume.min(), volume.max())
 
 # Window and normalize 
 
-volume = window_ct(volume) 
+volume = window_ct(volume, level=40, width=400)   # soft tissue window
 volume = normalize(volume) 
 print('Normalized range:', volume.min(), volume.max())
 
