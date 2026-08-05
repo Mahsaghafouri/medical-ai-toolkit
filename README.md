@@ -17,4 +17,8 @@
  - `models/` 
  - trained weights (not tracked) 
  - `experiments/` 
+<<<<<<< HEAD
  - outputs and logs
+=======
+ - outputs and logs
+>>>>>>> 84f3120 (Add real CT slice figure to project documentation)
