@@ -1,9 +1,8 @@
 from pathlib import Path
-from torch.utils.data import Dataset       # base class that gives us the __len__/__getitem__ contract
+from torch.utils.data import Dataset, DataLoader       # base class that gives us the __len__/__getitem__ contract
 import SimpleITK as sitk                   # reads NIfTI files, handles orientation/spacing
 import torch
 import matplotlib.pyplot as plt
-
 from ct_utils import window_ct, normalize  # our own preprocessing functions from Lesson 4
 
 
@@ -68,37 +67,32 @@ class OrganDataset(Dataset):
 
 # ---------------- Using the Dataset ----------------
 
-# Create the dataset object -> this runs __init__ once
-dataset = OrganDataset("data/sample_ct/OrganSegmentations")
+# Everything below here is "code that actually runs" — all of it goes inside the guard
+if __name__ == "__main__":
 
-# len(dataset) -> triggers __len__ -> how many valid pairs we found
-print(len(dataset))
+    dataset = OrganDataset("data/sample_ct/OrganSegmentations")
+    print(len(dataset))
 
-# dataset[0] -> triggers __getitem__(idx=0) -> loads + returns one real example
-image, label = dataset[0]
-print(image.shape, image.dtype)   # (1, D, H, W) float32
-print(label.shape, label.dtype)   # (D, H, W)    int64
+    image, label = dataset[0]
+    print(image.shape, image.dtype)
+    print(label.shape, label.dtype)
 
-# Just double-checking which real files this index actually pointed to
-volume_path = dataset.volume_files[0]
-label_path = dataset.data_dir / volume_path.name.replace("volume", "labels")
-print(volume_path)
-print(label_path)
+    volume_path = dataset.volume_files[0]
+    label_path = dataset.data_dir / volume_path.name.replace("volume", "labels")
+    print(volume_path)
+    print(label_path)
 
-# ---------------- Visual sanity check ----------------
-# Show the middle slice of the CT next to the matching label mask,
-# so we can SEE that the organs and their labels actually line up.
+    slice_idx = image.shape[1] // 2
+    plt.figure(figsize=(10, 5))
+    plt.subplot(1, 2, 1)
+    plt.imshow(image[0, slice_idx], cmap='gray')
+    plt.title('CT')
+    plt.subplot(1, 2, 2)
+    plt.imshow(label[slice_idx], cmap='tab10')
+    plt.title('Label Mask')
+    plt.show()
 
-slice_idx = image.shape[1] // 2  # image shape is (1, D, H, W) -> index 1 is depth
-
-plt.figure(figsize=(10, 5))
-
-plt.subplot(1, 2, 1)
-plt.imshow(image[0, slice_idx], cmap='gray')   # [0, slice_idx] drops the channel dim
-plt.title('CT')
-
-plt.subplot(1, 2, 2)
-plt.imshow(label[slice_idx], cmap='tab10')     # tab10 = distinct colors per class number
-plt.title('Label Mask')
-
-plt.show()
+    loader = DataLoader(dataset, batch_size=1, shuffle=True, num_workers=2)
+    for images, labels in loader:
+        print(images.shape, labels.shape)
+        break
