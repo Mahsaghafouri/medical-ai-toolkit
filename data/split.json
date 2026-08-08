@@ -1,0 +1,39 @@
+{
+  "train": [
+    "volume-122.nii.gz",
+    "volume-102.nii.gz",
+    "volume-108.nii.gz",
+    "volume-112.nii.gz",
+    "volume-121.nii.gz",
+    "volume-109.nii.gz",
+    "volume-116.nii.gz",
+    "volume-111.nii.gz",
+    "volume-107.nii.gz",
+    "volume-110.nii.gz",
+    "volume-115.nii.gz",
+    "volume-118.nii.gz",
+    "volume-106.nii.gz",
+    "volume-124.nii.gz",
+    "volume-12.nii.gz",
+    "volume-103.nii.gz",
+    "volume-120.nii.gz",
+    "volume-0.nii.gz",
+    "volume-126.nii.gz",
+    "volume-11.nii.gz",
+    "volume-114.nii.gz",
+    "volume-10.nii.gz",
+    "volume-113.nii.gz",
+    "volume-117.nii.gz",
+    "volume-100.nii.gz",
+    "volume-125.nii.gz"
+  ],
+  "val": [
+    "volume-101.nii.gz",
+    "volume-123.nii.gz",
+    "volume-127.nii.gz",
+    "volume-105.nii.gz",
+    "volume-119.nii.gz",
+    "volume-1.nii.gz",
+    "volume-104.nii.gz"
+  ]
+}

@@ -26,7 +26,10 @@ class UpBlock(nn.Module):
 
     def forward(self, x, skip):
         x = self.upsample(x)
-        x = torch.cat([x, skip], dim=1)   # combine upsampled features with the saved detail
+        # Odd input sizes make pooling/upsampling slightly mismatched — force an exact match
+        if x.shape[2:] != skip.shape[2:]:
+            x = nn.functional.interpolate(x, size=skip.shape[2:])
+        x = torch.cat([x, skip], dim=1)
         x = self.conv(x)
         x = self.relu(x)
         return x

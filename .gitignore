@@ -1,17 +1,27 @@
-# Virtual environment 
-.venv/ 
-# Python cache 
-__pycache__/ *.pyc 
-# Jupyter 
-.ipynb_checkpoints/ 
-# Data 
-data/ 
-# Trained models 
-models/ 
+# Virtual environment
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data
+data/*
+!data/.gitkeep
+!data/split.json
+
+# Trained models
+models/
+
 # Experiment outputs
- experiments/ 
-# VS Code 
- .vscode/ 
-# OS files 
+experiments/
+
+# VS Code
+.vscode/
+
+# OS files
 Thumbs.db
 .DS_Store
