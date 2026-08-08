@@ -1,6 +1,6 @@
 import torch
 import torch.nn as nn
-
+from class_map import NUM_CLASSES   # near the top, with the other imports
 
 class DownBlock(nn.Module):
     def __init__(self, in_channels, out_channels):
@@ -42,8 +42,7 @@ class SimpleUNet(nn.Module):
         self.down2 = DownBlock(in_channels=8, out_channels=16)
         self.up1 = UpBlock(in_channels=16 + 16, out_channels=8)
         self.up2 = UpBlock(in_channels=8 + 8, out_channels=8)
-        self.final_conv = nn.Conv3d(in_channels=8, out_channels=6, kernel_size=1)
-
+        self.final_conv = nn.Conv3d(in_channels=8, out_channels=NUM_CLASSES, kernel_size=1)
     def forward(self, x):
         x, skip1 = self.down1(x)
         x, skip2 = self.down2(x)
