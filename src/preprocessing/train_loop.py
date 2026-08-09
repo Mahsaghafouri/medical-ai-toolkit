@@ -7,35 +7,93 @@ import torch.nn as nn
 
 from model import SimpleUNet
 from organ_dataset import OrganDataset
-from class_map import NUM_CLASSES
+from class_map import NUM_CLASSES, CLASS_MAP
 
 
-def crop_patch(volume, label, size=(32, 128, 128)):
+def crop_patch(volume, label, size=(32, 128, 128), foreground_prob=0.5):
     d, h, w = volume.shape[-3:]
     pd, ph, pw = size
-    d0 = torch.randint(0, d - pd + 1, (1,)).item()
-    h0 = torch.randint(0, h - ph + 1, (1,)).item()
-    w0 = torch.randint(0, w - pw + 1, (1,)).item()
+
+    use_foreground = torch.rand(1).item() < foreground_prob
+    foreground_coords = torch.nonzero(label[0] > 0) if use_foreground else None
+
+    if use_foreground and len(foreground_coords) > 0:
+        # pick one real organ voxel at random, and center the crop on it
+        idx = torch.randint(0, len(foreground_coords), (1,)).item()
+        center = foreground_coords[idx]
+        cd, ch, cw = center[0].item(), center[1].item(), center[2].item()
+
+        # keep the crop fully inside the volume, while still containing the center point
+        d0 = min(max(cd - pd // 2, 0), max(d - pd, 0))
+        h0 = min(max(ch - ph // 2, 0), max(h - ph, 0))
+        w0 = min(max(cw - pw // 2, 0), max(w - pw, 0))
+    else:
+        # fall back to a fully random crop (also used when no organ exists in this volume at all)
+        d0 = torch.randint(0, d - pd + 1, (1,)).item()
+        h0 = torch.randint(0, h - ph + 1, (1,)).item()
+        w0 = torch.randint(0, w - pw + 1, (1,)).item()
+
     volume_patch = volume[..., d0:d0+pd, h0:h0+ph, w0:w0+pw]
     label_patch = label[..., d0:d0+pd, h0:h0+ph, w0:w0+pw]
     return volume_patch, label_patch
 
 
 def evaluate(model, val_loader, loss_fn, device):
-    # runs the model WITHOUT updating any weights -- just measuring
-    model.eval()  # tells layers like dropout/batchnorm "we're checking, not learning" (harmless here, good habit)
+    model.eval()
     total_loss = 0.0
     steps = 0
-    with torch.no_grad():  # don't bother calculating gradients -- we're not training right now
+    with torch.no_grad():
         for images, labels in val_loader:
-            images, labels = crop_patch(images, labels, size=(32, 128, 128))
+            images, labels = crop_patch(images, labels, size=(32, 128, 128), foreground_prob=0.0)
             images, labels = images.to(device), labels.to(device)
             output = model(images)
             loss = loss_fn(output, labels)
             total_loss += loss.item()
             steps += 1
-    model.train()  # switch back to training mode for the next epoch
+    model.train()
     return total_loss / steps
+
+
+def evaluate_dice(model, val_loader, device, num_classes, class_names):
+    model.eval()
+    class_totals = {c: {"overlap": 0, "pred_size": 0, "true_size": 0} for c in range(num_classes)}
+
+    with torch.no_grad():
+        for images, labels in val_loader:
+            images, labels = crop_patch(images, labels, size=(32, 128, 128), foreground_prob=0.0)
+            images, labels = images.to(device), labels.to(device)
+
+            output = model(images)
+            predicted_classes = torch.argmax(output, dim=1)
+
+            for class_id in range(num_classes):
+                pred_mask = (predicted_classes == class_id)
+                true_mask = (labels == class_id)
+
+                class_totals[class_id]["overlap"] += (pred_mask & true_mask).sum().item()
+                class_totals[class_id]["pred_size"] += pred_mask.sum().item()
+                class_totals[class_id]["true_size"] += true_mask.sum().item()
+
+    model.train()
+
+    print("\nPer-class Dice scores (whole validation set):")
+    dice_scores = []
+    for class_id in range(num_classes):
+        overlap = class_totals[class_id]["overlap"]
+        pred_size = class_totals[class_id]["pred_size"]
+        true_size = class_totals[class_id]["true_size"]
+
+        if pred_size + true_size == 0:
+            print(f"  {class_names[class_id]}: not present in validation set, skipped")
+            continue
+
+        dice = (2 * overlap) / (pred_size + true_size)
+        dice_scores.append(dice)
+        print(f"  {class_names[class_id]}: {dice:.4f}")
+
+    mean_dice = sum(dice_scores) / len(dice_scores)
+    print(f"\nMean Dice across classes: {mean_dice:.4f}")
+    return mean_dice
 
 
 if __name__ == "__main__":
@@ -49,22 +107,18 @@ if __name__ == "__main__":
 
     train_files = [Path(data_dir) / name for name in split["train"]]
     val_files = [Path(data_dir) / name for name in split["val"]]
-    # split["test"] deliberately not loaded here -- stays untouched until final evaluation
 
     train_dataset = OrganDataset(data_dir, file_list=train_files)
     val_dataset = OrganDataset(data_dir, file_list=val_files)
     print(f"Train: {len(train_dataset)}, Val: {len(val_dataset)}")
 
     train_loader = DataLoader(train_dataset, batch_size=1, shuffle=True)
-    val_loader = DataLoader(val_dataset, batch_size=1, shuffle=False)  # no need to shuffle for evaluation
+    val_loader = DataLoader(val_dataset, batch_size=1, shuffle=False)
 
     model = SimpleUNet().to(device)
 
-    # NOTE: still unweighted for now -- see Lesson 24, class imbalance is real
-    # (background dominates every scan; Bladder/Brain are comparatively rare).
-    # A proper fix is class weights or Dice loss -- flagged for a future lesson,
-    # not solved yet, so this run is not the final word on model quality.
-    loss_fn = nn.CrossEntropyLoss()
+    class_weights = torch.tensor([0.159, 6.837, 20.000, 3.745, 20.000, 4.278, 20.000]).to(device)
+    loss_fn = nn.CrossEntropyLoss(weight=class_weights)
 
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
 
@@ -91,11 +145,16 @@ if __name__ == "__main__":
 
         print(f"Epoch {epoch+1}/{epochs} -- train loss: {avg_train_loss:.4f} | val loss: {avg_val_loss:.4f}")
 
-        # always keep the most recent model
         torch.save(model.state_dict(), "models/last_model.pth")
 
-        # separately, keep the BEST model seen so far, based on validation loss
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
             torch.save(model.state_dict(), "models/best_model.pth")
             print(f"  -> new best model saved (val loss {avg_val_loss:.4f})")
+
+    # --- Dice score check -- load the BEST checkpoint, not just whatever's in memory ---
+    model.load_state_dict(torch.load("models/best_model.pth"))
+    print("\nLoaded best_model.pth for final evaluation")
+
+    class_names = [CLASS_MAP[i] for i in range(NUM_CLASSES)]
+    evaluate_dice(model, val_loader, device, NUM_CLASSES, class_names)
