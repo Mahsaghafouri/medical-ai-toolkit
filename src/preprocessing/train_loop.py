@@ -4,6 +4,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 import torch.nn as nn
+import torch.nn.functional as F
 
 from model import SimpleUNet
 from organ_dataset import OrganDataset
@@ -18,17 +19,14 @@ def crop_patch(volume, label, size=(32, 128, 128), foreground_prob=0.5):
     foreground_coords = torch.nonzero(label[0] > 0) if use_foreground else None
 
     if use_foreground and len(foreground_coords) > 0:
-        # pick one real organ voxel at random, and center the crop on it
         idx = torch.randint(0, len(foreground_coords), (1,)).item()
         center = foreground_coords[idx]
         cd, ch, cw = center[0].item(), center[1].item(), center[2].item()
 
-        # keep the crop fully inside the volume, while still containing the center point
         d0 = min(max(cd - pd // 2, 0), max(d - pd, 0))
         h0 = min(max(ch - ph // 2, 0), max(h - ph, 0))
         w0 = min(max(cw - pw // 2, 0), max(w - pw, 0))
     else:
-        # fall back to a fully random crop (also used when no organ exists in this volume at all)
         d0 = torch.randint(0, d - pd + 1, (1,)).item()
         h0 = torch.randint(0, h - ph + 1, (1,)).item()
         w0 = torch.randint(0, w - pw + 1, (1,)).item()
@@ -36,6 +34,42 @@ def crop_patch(volume, label, size=(32, 128, 128), foreground_prob=0.5):
     volume_patch = volume[..., d0:d0+pd, h0:h0+ph, w0:w0+pw]
     label_patch = label[..., d0:d0+pd, h0:h0+ph, w0:w0+pw]
     return volume_patch, label_patch
+
+
+def dice_loss(output, target, num_classes, class_weights, smooth=1e-5):
+    # Uses soft probabilities (not argmax) so this stays differentiable.
+    # NOTE (known, honest tradeoff): if a class is absent from this specific
+    # crop, its dice term computes as smooth/smooth = 1.0 -- a "perfect"
+    # score by default for an absent class. Standard behavior for smoothed
+    # Dice loss, not a bug -- just worth knowing.
+    probs = F.softmax(output, dim=1)
+
+    target_onehot = F.one_hot(target, num_classes=num_classes)
+    target_onehot = target_onehot.permute(0, 4, 1, 2, 3).float()
+
+    dims = (0, 2, 3, 4)
+    intersection = torch.sum(probs * target_onehot, dims)
+    cardinality = torch.sum(probs + target_onehot, dims)
+
+    dice_per_class = (2. * intersection + smooth) / (cardinality + smooth)
+
+    # weighted average -- same class_weights used by Cross-Entropy, so both
+    # halves of the combined loss agree on which classes matter (Lesson 36 fix)
+    weighted_dice = (dice_per_class * class_weights).sum() / class_weights.sum()
+    return 1 - weighted_dice
+
+
+class DiceCELoss(nn.Module):
+    def __init__(self, class_weights, num_classes):
+        super().__init__()
+        self.ce = nn.CrossEntropyLoss(weight=class_weights)
+        self.class_weights = class_weights
+        self.num_classes = num_classes
+
+    def forward(self, output, target):
+        ce_loss = self.ce(output, target)
+        d_loss = dice_loss(output, target, self.num_classes, self.class_weights)
+        return ce_loss + d_loss
 
 
 def evaluate(model, val_loader, loss_fn, device):
@@ -118,7 +152,7 @@ if __name__ == "__main__":
     model = SimpleUNet().to(device)
 
     class_weights = torch.tensor([0.159, 6.837, 20.000, 3.745, 20.000, 4.278, 20.000]).to(device)
-    loss_fn = nn.CrossEntropyLoss(weight=class_weights)
+    loss_fn = DiceCELoss(class_weights, NUM_CLASSES)
 
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-4)
 
@@ -152,7 +186,6 @@ if __name__ == "__main__":
             torch.save(model.state_dict(), "models/best_model.pth")
             print(f"  -> new best model saved (val loss {avg_val_loss:.4f})")
 
-    # --- Dice score check -- load the BEST checkpoint, not just whatever's in memory ---
     model.load_state_dict(torch.load("models/best_model.pth"))
     print("\nLoaded best_model.pth for final evaluation")
 
