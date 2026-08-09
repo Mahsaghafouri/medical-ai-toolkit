@@ -26,10 +26,10 @@ A personal project for learning medical image preprocessing, deep learning, and 
 ## The Journey, in Two Images
 
 **Where it started** — the first real CT slice successfully loaded and normalized:
-![Real CT Slice](assets/figures/Figure_1.png)
+![Real CT Slice](assets/figures/Figure_2.png)
 
 **Where it ended** — the trained model's prediction vs. the real ground truth:
-![Prediction example](assets/prediction_example.png)
+![Prediction example](assets/figures/prediction_example.png)
 
 ## The Honest Result
 
